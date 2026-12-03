@@ -1,9 +1,7 @@
 # Copyright (c) 2026, PostgreSQL Global Development Group
-
-# A new TOAST value must not get the value ID of a deleted value whose chunks
-# are still in the TOAST table, even when the index entries for those chunks
-# are marked LP_DEAD.  A hot standby does not skip LP_DEAD entries, so it
-# would find the chunks of both values.
+#
+# A new TOAST value must not reuse the ID of a deleted value whose chunks
+# are still in the heap, even if their index entries are marked LP_DEAD.
 
 use strict;
 use warnings FATAL => 'all';
@@ -19,7 +17,7 @@ $node_primary->start;
 
 $node_primary->safe_psql('postgres', 'CREATE EXTENSION pageinspect');
 
-# With STORAGE EXTERNAL, each value is stored uncompressed in two chunks.
+# Each value is stored uncompressed, in two chunks.
 my $toastrel = $node_primary->safe_psql(
 	'postgres', q{
 CREATE TABLE toast_reuse (v text)
@@ -38,8 +36,8 @@ $node_primary->safe_psql('postgres', 'DELETE FROM toast_reuse');
 $node_primary->safe_psql('postgres', 'CHECKPOINT');
 
 # Fetch the deleted chunks through the index.  The heap tuples are dead to
-# everyone, so the scan marks their index entries LP_DEAD, while the heap
-# page has too much free space to be pruned.
+# everyone, so the scan marks their index entries with LP_DEAD, while the
+# heap page has too much free space to be pruned.
 $node_primary->safe_psql(
 	'postgres', qq{
 SET enable_seqscan = off;
@@ -49,10 +47,10 @@ SELECT count(*) FROM $toastrel WHERE chunk_id = '$valueid';
 my $ndead = $node_primary->safe_psql('postgres',
 	"SELECT count(*) FROM bt_page_items('${toastrel}_index', 1) WHERE dead");
 is($ndead, '2',
-	'index entries of the deleted TOAST value are marked LP_DEAD');
+	'index entries of the deleted TOAST value are marked with LP_DEAD');
 
-# Make the deleted value's ID the next OID to be assigned, as if the OID
-# counter had wrapped around.
+# Make the deleted value's ID the next OID to be assigned.  This emulates
+# a wraparound of the OID counter.
 $node_primary->stop;
 command_ok(
 	[ 'pg_resetwal', '--next-oid' => $valueid, $node_primary->data_dir ],
