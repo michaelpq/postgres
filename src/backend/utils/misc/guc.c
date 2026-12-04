@@ -38,6 +38,7 @@
 #include "guc_internal.h"
 #include "libpq/pqformat.h"
 #include "libpq/protocol.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "parser/scansup.h"
 #include "port/pg_bitutils.h"
@@ -2546,10 +2547,26 @@ ReportGUCOption(struct config_generic *record)
 		strcmp(val, record->last_reported) != 0)
 	{
 		StringInfoData msgbuf;
+		char	   *conv;
+
+		/*
+		 * Convert the value to the client encoding without throwing an
+		 * error.  An error would leave the variable in the list of options
+		 * to report, failing again before each ReadyForQuery.  If the value
+		 * cannot be converted, report a placeholder instead.
+		 */
+		conv = pg_server_to_client_noerror(val, strlen(val));
 
 		pq_beginmessage(&msgbuf, PqMsg_ParameterStatus);
 		pq_sendstring(&msgbuf, record->name);
-		pq_sendstring(&msgbuf, val);
+		if (conv != NULL)
+		{
+			pq_sendbytes(&msgbuf, conv, strlen(conv) + 1);
+			if (conv != val)
+				pfree(conv);
+		}
+		else
+			pq_sendstring(&msgbuf, "???");
 		pq_endmessage(&msgbuf);
 
 		/*

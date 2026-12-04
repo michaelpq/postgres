@@ -463,3 +463,27 @@ SELECT repeat(U&'\00A7', 30)::json;
 ERROR:  invalid input syntax for type json
 DETAIL:  Token "§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§" is invalid.
 CONTEXT:  JSON data, line 1: ...§§§§§§§§§§§§§§§§§§§§§§§§
+-- ParameterStatus with a value that cannot be converted to client_encoding.
+SET client_encoding = 'LATIN1';
+SET search_path = U&"\20AC";
+SELECT current_setting('search_path') = U&'"\20AC"' AS search_path_ok;
+ search_path_ok 
+----------------
+ t
+(1 row)
+
+RESET search_path;
+RESET client_encoding;
+-- Same, at connection startup.
+SELECT current_user AS orig_user \gset
+CREATE ROLE regress_encoding_role LOGIN;
+ALTER ROLE regress_encoding_role SET search_path = U&"\20AC";
+\c -reuse-previous=on "user=regress_encoding_role client_encoding=LATIN1"
+SELECT current_setting('search_path') = U&'"\20AC"' AS search_path_ok;
+ search_path_ok 
+----------------
+ t
+(1 row)
+
+\c - :orig_user
+DROP ROLE regress_encoding_role;
