@@ -35,6 +35,7 @@
 #include "catalog/pg_authid.h"
 #include "catalog/pg_parameter_acl.h"
 #include "catalog/pg_type.h"
+#include "common/string.h"
 #include "guc_internal.h"
 #include "libpq/pqformat.h"
 #include "libpq/protocol.h"
@@ -230,6 +231,8 @@ static slist_head guc_report_list;	/* list of variables that have the
 									 * GUC_NEEDS_REPORT bit set in status */
 
 static bool reporting_enabled;	/* true to enable GUC_REPORT */
+
+static int	reported_client_encoding;	/* client encoding of last reports */
 
 static int	GUCNestLevel = 0;	/* 1 when in main transaction */
 
@@ -2485,6 +2488,8 @@ BeginReportingGUCOptions(void)
 		if (conf->flags & GUC_REPORT)
 			ReportGUCOption(conf);
 	}
+
+	reported_client_encoding = pg_get_client_encoding();
 }
 
 /*
@@ -2518,6 +2523,35 @@ ReportChangedGUCOptions(void)
 	if (in_hot_standby_guc && !RecoveryInProgress())
 		SetConfigOption("in_hot_standby", "false",
 						PGC_INTERNAL, PGC_S_OVERRIDE);
+
+	/*
+	 * Values are transmitted in the client encoding.  If it has changed since
+	 * the last reports, transmit again the non-ASCII values, as the client
+	 * holds them in the previous encoding, or as a placeholder if they could
+	 * not be converted.
+	 */
+	if (reported_client_encoding != pg_get_client_encoding())
+	{
+		HASH_SEQ_STATUS status;
+		GUCHashEntry *hentry;
+
+		reported_client_encoding = pg_get_client_encoding();
+
+		hash_seq_init(&status, guc_hashtab);
+		while ((hentry = (GUCHashEntry *) hash_seq_search(&status)) != NULL)
+		{
+			struct config_generic *conf = hentry->gucvar;
+
+			if ((conf->flags & GUC_REPORT) == 0 ||
+				conf->last_reported == NULL ||
+				pg_is_ascii(conf->last_reported))
+				continue;
+
+			guc_free(conf->last_reported);
+			conf->last_reported = NULL;
+			ReportGUCOption(conf);
+		}
+	}
 
 	/* Transmit new values of interesting variables */
 	slist_foreach_modify(iter, &guc_report_list)

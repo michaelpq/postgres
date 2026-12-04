@@ -22,7 +22,8 @@ BEGIN
 }
 
 my $node = PostgreSQL::Test::Cluster->new('main');
-$node->init;
+# UTF8 is required by parameter_status_encoding.
+$node->init(extra => [ '--encoding=UTF8', '--locale=C' ]);
 $node->start;
 
 my $numrows = 700;

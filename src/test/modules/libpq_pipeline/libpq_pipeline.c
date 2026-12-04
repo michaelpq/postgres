@@ -1225,6 +1225,64 @@ test_pipelined_insert(PGconn *conn, int n_rows)
 	fprintf(stderr, "ok\n");
 }
 
+/*
+ * Run a query, then check the value reported for a parameter.
+ */
+static void
+check_parameter_status(PGconn *conn, const char *query,
+					   const char *name, const char *expected)
+{
+	PGresult   *res;
+	const char *val;
+
+	res = PQexec(conn, query);
+	if (PQresultStatus(res) != PGRES_COMMAND_OK)
+		pg_fatal("failed to execute \"%s\": %s", query, PQerrorMessage(conn));
+	PQclear(res);
+
+	val = PQparameterStatus(conn, name);
+	if (val == NULL || strcmp(val, expected) != 0)
+		pg_fatal("after \"%s\", %s is \"%s\", expected \"%s\"",
+				 query, name, val ? val : "(null)", expected);
+}
+
+/*
+ * Check that ParameterStatus values are transmitted again in the new
+ * client encoding when it changes.
+ */
+static void
+test_parameter_status_encoding(PGconn *conn)
+{
+	fprintf(stderr, "parameter status encoding... ");
+
+	if (strcmp(PQparameterStatus(conn, "server_encoding"), "UTF8") != 0)
+	{
+		fprintf(stderr, "skipped, server encoding is not UTF8\n");
+		return;
+	}
+
+	/* U+20AC (euro sign) has no equivalent in LATIN1 */
+	check_parameter_status(conn, "SET client_encoding = LATIN1",
+						   "client_encoding", "LATIN1");
+	check_parameter_status(conn, "SET search_path = U&\"\\20AC\"",
+						   "search_path", "???");
+	check_parameter_status(conn, "SET client_encoding = UTF8",
+						   "search_path", "\"\xe2\x82\xac\"");
+
+	/* U+00E9 (e with acute accent) is converted in both encodings */
+	check_parameter_status(conn, "SET search_path = U&\"\\00E9\"",
+						   "search_path", "\"\xc3\xa9\"");
+	check_parameter_status(conn, "SET client_encoding = LATIN1",
+						   "search_path", "\"\xe9\"");
+
+	check_parameter_status(conn, "RESET search_path",
+						   "search_path", "\"$user\", public");
+	check_parameter_status(conn, "RESET client_encoding",
+						   "client_encoding", "UTF8");
+
+	fprintf(stderr, "ok\n");
+}
+
 static void
 test_prepared(PGconn *conn)
 {
@@ -2167,6 +2225,7 @@ print_test_list(void)
 	printf("disallowed_in_pipeline\n");
 	printf("multi_pipelines\n");
 	printf("nosync\n");
+	printf("parameter_status_encoding\n");
 	printf("pipeline_abort\n");
 	printf("pipeline_idle\n");
 	printf("pipelined_insert\n");
@@ -2278,6 +2337,8 @@ main(int argc, char **argv)
 		test_multi_pipelines(conn);
 	else if (strcmp(testname, "nosync") == 0)
 		test_nosync(conn);
+	else if (strcmp(testname, "parameter_status_encoding") == 0)
+		test_parameter_status_encoding(conn);
 	else if (strcmp(testname, "pipeline_abort") == 0)
 		test_pipeline_abort(conn);
 	else if (strcmp(testname, "pipeline_idle") == 0)
