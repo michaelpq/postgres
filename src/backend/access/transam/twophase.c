@@ -1884,6 +1884,14 @@ CheckPointTwoPhase(XLogRecPtr redo_horizon)
 			char	   *buf;
 			size_t		len;
 
+			/*
+			 * Issue an extra flush.  This matters during recovery, so as the
+			 * the minimum recovery point is updated before the 2PC state file
+			 * reaches disk.  This is a no-op outside recovery as the record
+			 * has been flushed when preparing the transaction.
+			 */
+			XLogFlush(gxact->prepare_end_lsn);
+
 			XlogReadTwoPhaseData(gxact->prepare_start_lsn, &buf, &len);
 			RecreateTwoPhaseFile(gxact->fxid, buf, len);
 			gxact->ondisk = true;
