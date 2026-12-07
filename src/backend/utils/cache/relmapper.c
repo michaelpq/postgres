@@ -52,6 +52,7 @@
 #include "pgstat.h"
 #include "storage/fd.h"
 #include "storage/lwlock.h"
+#include "utils/injection_point.h"
 #include "utils/inval.h"
 #include "utils/relmapper.h"
 #include "utils/wait_event.h"
@@ -1141,6 +1142,8 @@ relmap_redo(XLogReaderState *record)
 		write_relmap_file(&newmap, false, true, false,
 						  xlrec->dbid, xlrec->tsid, dbpath);
 		LWLockRelease(RelationMappingLock);
+
+		INJECTION_POINT("relmap-redo-after-write", NULL);
 
 		pfree(dbpath);
 	}
