@@ -149,4 +149,36 @@ SELECT
  <DEL>    | \x7f | (,PROHIBITED)
 (128 rows)
 
+-- Prohibited characters and bidirectional strings, checked after the
+-- normalization.
+-- U+0061 U+0340, normalized to U+00E0, allowed.
+SELECT test_saslprep('\x61cd80');
+    test_saslprep    
+---------------------
+ ("\\xc3a0",SUCCESS)
+(1 row)
+
+-- U+FB1D, normalized to U+05D9 U+05B4, prohibited as a right-to-left string
+-- has to end with a right-to-left character.
+SELECT test_saslprep('\xefac9d');
+ test_saslprep 
+---------------
+ (,PROHIBITED)
+(1 row)
+
+-- Code points unassigned in Unicode 3.2, checked before the normalization.
+-- U+03F9, which newer Unicode versions normalize to U+03A3.
+SELECT test_saslprep('\xcfb9');
+ test_saslprep 
+---------------
+ (,PROHIBITED)
+(1 row)
+
+-- U+1D2C, which newer Unicode versions normalize to U+0041.
+SELECT test_saslprep('\xe1b4ac');
+ test_saslprep 
+---------------
+ (,PROHIBITED)
+(1 row)
+
 DROP EXTENSION test_saslprep;
