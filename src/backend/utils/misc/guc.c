@@ -2566,14 +2566,14 @@ ReportGUCOption(struct config_generic *record)
 		}
 
 		/*
-		 * We need a long-lifespan copy.  If guc_strdup() fails due to OOM,
-		 * we'll set last_reported to NULL and thereby possibly make a
+		 * First remember the value, then warn if its conversion has failed (a
+		 * WARNING conversion could itself fail).  If guc_strdup() fails due
+		 * to OOM, we'll set last_reported to NULL and thereby possibly make a
 		 * duplicate report later.
 		 */
 		guc_free(record->last_reported);
 		record->last_reported = guc_strdup(LOG, val);
 
-		/* Warn only now, as sending the WARNING can fail as well */
 		if (conv == NULL)
 			ereport(WARNING,
 					(errcode(ERRCODE_UNTRANSLATABLE_CHARACTER),
