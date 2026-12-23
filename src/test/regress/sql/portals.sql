@@ -687,3 +687,18 @@ drop table toasted_data;
 fetch all in held_portal;
 
 reset default_toast_compression;
+
+-- Check that a failed commit removes the holdable cursors of the transaction,
+-- including the ones already persisted, but not those of past transactions.
+begin;
+declare hc_old cursor with hold for select 1 as a;
+commit;
+begin;
+declare hc_good1 cursor with hold for select 1 as a;
+declare hc_bad cursor with hold for select 1 / (2 - g) from generate_series(1, 2) g;
+declare hc_good2 cursor with hold for select 1 as a;
+declare hc_good3 cursor with hold for select 1 as a;
+commit;
+select name from pg_cursors where name like 'hc%' order by name;
+fetch all in hc_old;
+close hc_old;

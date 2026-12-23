@@ -132,6 +132,13 @@ typedef struct PortalData
 	SubTransactionId activeSubid;	/* the last subxact with activity */
 	int			createLevel;	/* creating subxact's nesting level */
 
+	/*
+	 * Local transaction ID of the transaction whose pre-commit processing
+	 * held this portal, or InvalidLocalTransactionId if none.  If that
+	 * transaction fails to commit, the portal has to be dropped.
+	 */
+	LocalTransactionId holdLxid;
+
 	/* The query or queries the portal will execute */
 	const char *sourceText;		/* text of query (as of 8.4, never NULL) */
 	CommandTag	commandTag;		/* command tag for original query */

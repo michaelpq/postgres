@@ -23,6 +23,7 @@
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/ipc.h"
+#include "storage/proc.h"
 #include "utils/builtins.h"
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
@@ -789,6 +790,9 @@ PreCommit_Portals(bool isPrepare)
 
 			HoldPortal(portal);
 
+			/* Remember who held it, in case this transaction fails later */
+			portal->holdLxid = MyProc->vxid.lxid;
+
 			/* Report we changed state */
 			result = true;
 		}
@@ -845,6 +849,20 @@ AtAbort_Portals(void)
 		 */
 		if (portal->status == PORTAL_ACTIVE && shmem_exit_inprogress)
 			MarkPortalFailed(portal);
+
+		/*
+		 * If the cursor was held by the current transaction while attempting
+		 * to commit, it must not outlive it.  Mark it again as belonging to
+		 * this transaction, so that it gets dropped.
+		 */
+		if (portal->holdLxid != InvalidLocalTransactionId &&
+			portal->holdLxid == MyProc->vxid.lxid)
+		{
+			Assert(portal->createSubid == InvalidSubTransactionId);
+			portal->createSubid = TopSubTransactionId;
+			portal->createLevel = 1;
+			portal->holdLxid = InvalidLocalTransactionId;
+		}
 
 		/*
 		 * Do nothing else to cursors held over from a previous transaction.
