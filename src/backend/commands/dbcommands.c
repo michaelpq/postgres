@@ -3472,6 +3472,9 @@ dbase_redo(XLogReaderState *record)
 			ResolveRecoveryConflictWithDatabase(xlrec->db_id);
 		}
 
+		/* Nothing below can be undone, so advance minRecoveryPoint first */
+		XLogFlush(record->EndRecPtr);
+
 		/* Drop any database-specific replication slots */
 		ReplicationSlotsDropDBSlots(xlrec->db_id);
 
