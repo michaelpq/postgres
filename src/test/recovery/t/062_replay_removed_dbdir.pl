@@ -104,6 +104,34 @@ is( $standby->safe_psql(
 	'0',
 	'database and tablespace dropped');
 
+# Database moved, removing its old directory.  A relation map update or a
+# table creation re-creates the old directory before the copy is replayed.
+$primary->safe_psql('postgres',
+	"CREATE TABLESPACE regress_ts_move LOCATION ''");
+foreach my $case ('plain', 'relmap', 'table')
+{
+	my $db = "regression_move_$case";
+
+	create_db($db, '');
+	$case eq 'relmap' ? relmap_update($db) : restartpoint();
+	$primary->safe_psql($db, 'CREATE TABLE tab2 AS SELECT 1')
+	  if $case eq 'table';
+	$primary->safe_psql('postgres',
+		"ALTER DATABASE $db SET TABLESPACE regress_ts_move");
+	crash_restart();
+	is(count_rows($db), '1000', "database moved, $case");
+}
+
+# Database copied, template dropped.
+create_db('regression_template', '');
+restartpoint();
+$primary->safe_psql('postgres',
+	'CREATE DATABASE regression_copy TEMPLATE regression_template STRATEGY FILE_COPY'
+);
+$primary->safe_psql('postgres', 'DROP DATABASE regression_template');
+crash_restart();
+is(count_rows('regression_copy'), '1000', 'template dropped');
+
 # Relation map update with a directory missing once consistency is reached.
 # Replay fails without re-creating the directory, also after a restart.
 $oid = create_db('regression_missing', '');

@@ -3389,17 +3389,31 @@ dbase_redo(XLogReaderState *record)
 		char	   *src_path;
 		char	   *dst_path;
 		char	   *parent_path;
+		char		version_path[MAXPGPATH];
 		struct stat st;
+		bool		skip_copy = false;
 
 		src_path = GetDatabasePath(xlrec->src_db_id, xlrec->src_tablespace_id);
 		dst_path = GetDatabasePath(xlrec->db_id, xlrec->tablespace_id);
+
+		/*
+		 * Before reaching consistency, the source may have been removed by a
+		 * record replayed after this one.  It is then missing, or has been
+		 * re-created by an earlier record without a PG_VERSION.  An existing
+		 * target is the only copy left of the data, so keep it.
+		 */
+		snprintf(version_path, sizeof(version_path), "%s/PG_VERSION", src_path);
+		if (!reachedConsistency &&
+			stat(version_path, &st) < 0 && errno == ENOENT &&
+			stat(dst_path, &st) == 0 && S_ISDIR(st.st_mode))
+			skip_copy = true;
 
 		/*
 		 * Our theory for replaying a CREATE is to forcibly drop the target
 		 * subdirectory if present, then re-copy the source data. This may be
 		 * more work than needed, but it is simple to implement.
 		 */
-		if (stat(dst_path, &st) == 0 && S_ISDIR(st.st_mode))
+		if (!skip_copy && stat(dst_path, &st) == 0 && S_ISDIR(st.st_mode))
 		{
 			if (!rmtree(dst_path, true))
 				/* If this failed, copydir() below is going to error. */
@@ -3449,7 +3463,8 @@ dbase_redo(XLogReaderState *record)
 		 *
 		 * We don't need to copy subdirectories
 		 */
-		copydir(src_path, dst_path, false);
+		if (!skip_copy)
+			copydir(src_path, dst_path, false);
 
 		pfree(src_path);
 		pfree(dst_path);
